@@ -1326,8 +1326,8 @@ void ClapAsVst3::loadRequestedPreset()
     const auto steps = (double)_presets.size() - 1;
     p->setNormalized(steps > 0 ? (double)index / steps : 0.);
   }
-  _plugin->_ext._presetload->from_location(_plugin->_plugin, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr,
-                                           _presets[(size_t)index].loadKey.c_str());
+  _plugin->_ext._presetload->from_location(_plugin->_plugin, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+                                           nullptr, _presets[(size_t)index].loadKey.c_str());
 }
 
 // The plugin loaded a preset itself (its own browser): the host's program follows.

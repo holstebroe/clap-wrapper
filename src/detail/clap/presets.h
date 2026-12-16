@@ -43,8 +43,8 @@ struct Collector
 {
   const clap_plugin_descriptor_t *desc = nullptr;
   std::vector<Entry> entries;
-  bool open = false;     // a begin_preset is pending
-  bool forUs = false;    // the pending preset names this plugin
+  bool open = false;   // a begin_preset is pending
+  bool forUs = false;  // the pending preset names this plugin
   Entry pending;
 
   void finish()
@@ -88,8 +88,8 @@ inline std::vector<Entry> listFactoryPresets(const clap_plugin_entry_t *entry,
   indexer.indexer_data = &index;
   indexer.declare_filetype = [](const clap_preset_discovery_indexer_t *,
                                 const clap_preset_discovery_filetype_t *) { return true; };
-  indexer.declare_location = [](const clap_preset_discovery_indexer_t *ix,
-                                const clap_preset_discovery_location_t *l)
+  indexer.declare_location =
+      [](const clap_preset_discovery_indexer_t *ix, const clap_preset_discovery_location_t *l)
   {
     if (l && l->kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN)
       ++static_cast<Indexer *>(ix->indexer_data)->pluginLocations;
@@ -106,8 +106,8 @@ inline std::vector<Entry> listFactoryPresets(const clap_plugin_entry_t *entry,
   clap_preset_discovery_metadata_receiver_t rx{};
   rx.receiver_data = &c;
   rx.on_error = [](const clap_preset_discovery_metadata_receiver_t *, int32_t, const char *) {};
-  rx.begin_preset =
-      [](const clap_preset_discovery_metadata_receiver_t *r, const char *name, const char *key) -> bool
+  rx.begin_preset = [](const clap_preset_discovery_metadata_receiver_t *r, const char *name,
+                       const char *key) -> bool
   {
     auto *self = static_cast<Collector *>(r->receiver_data);
     self->finish();
@@ -116,8 +116,8 @@ inline std::vector<Entry> listFactoryPresets(const clap_plugin_entry_t *entry,
     self->pending.loadKey = key ? key : "";
     return true;
   };
-  rx.add_plugin_id = [](const clap_preset_discovery_metadata_receiver_t *r,
-                        const clap_universal_plugin_id_t *id)
+  rx.add_plugin_id =
+      [](const clap_preset_discovery_metadata_receiver_t *r, const clap_universal_plugin_id_t *id)
   {
     auto *self = static_cast<Collector *>(r->receiver_data);
     if (self->open && id && id->abi && id->id && !std::strcmp(id->abi, "clap") &&
@@ -135,7 +135,8 @@ inline std::vector<Entry> listFactoryPresets(const clap_plugin_entry_t *entry,
     auto *self = static_cast<Collector *>(r->receiver_data);
     if (self->open && f && *f && !self->isDescriptorFeature(f)) self->pending.categories.emplace_back(f);
   };
-  rx.add_extra_info = [](const clap_preset_discovery_metadata_receiver_t *, const char *, const char *) {};
+  rx.add_extra_info = [](const clap_preset_discovery_metadata_receiver_t *, const char *,
+                         const char *) {};
 
   const auto n = factory->count(factory);
   for (uint32_t i = 0; i < n; ++i)
@@ -145,7 +146,8 @@ inline std::vector<Entry> listFactoryPresets(const clap_plugin_entry_t *entry,
     index.pluginLocations = 0;
     const auto *provider = factory->create(factory, &indexer, pd->id);
     if (!provider) continue;
-    if (provider->init && provider->init(provider) && provider->get_metadata && index.pluginLocations > 0)
+    if (provider->init && provider->init(provider) && provider->get_metadata &&
+        index.pluginLocations > 0)
     {
       // a plugin location has no path of its own: one query reads every preset the provider keeps in the plugin
       provider->get_metadata(provider, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, &rx);
