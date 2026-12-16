@@ -5,6 +5,7 @@
 #include <pluginterfaces/vst/ivstnoteexpression.h>
 #include <pluginterfaces/vst/ivstchannelcontextinfo.h>
 #include <public.sdk/source/vst/utility/stringconvert.h>
+#include <cmath>
 
 // With 3.8.0 fstring is no longer up to snuff for wextra gcc so...
 #ifdef __GNUC__
@@ -208,6 +209,8 @@ tresult PLUGIN_API ClapAsVst3::setActive(TBool state)
         _expressionmap & clap_supported_note_expressions::AS_VST3_NOTE_EXPRESSION_PRESSURE,
         _expressionmap & clap_supported_note_expressions::AS_VST3_NOTE_EXPRESSION_TUNING);
 
+    _processAdapter->presetRequest = _presets.empty() ? nullptr : &_presetRequest;
+
     // the freshly created ProcessAdapter needs the current bus activation states
     updateAudioBusses();
 
@@ -293,7 +296,7 @@ void ClapAsVst3::syncParameterValuesFromClap()
   for (decltype(len) i = 0; i < len; ++i)
   {
     auto p = static_cast<Vst3Parameter *>(parameters.getParameterByIndex(i));
-    if (p->isMidi) continue;
+    if (p->isMidi || p->isPreset) continue;
     double val;
     if (_plugin->_ext._params->get_value(_plugin->_plugin, p->id, &val))
     {
@@ -541,6 +544,16 @@ tresult PLUGIN_API ClapAsVst3::getParamStringByValue(Vst::ParamID id, Vst::Param
   auto param = (Vst3Parameter *)this->getParameterObject(id);
   auto val = param->asClapValue(valueNormalized);
 
+  if (param->isPreset)
+  {
+    const auto index = (size_t)std::lround(val);
+    if (index >= _presets.size()) return kResultFalse;
+    UString wrapper(&string[0], str16BufferSize(Steinberg::Vst::String128));
+    const auto name = _presets[index].displayName();
+    wrapper.assign(name.c_str(), (Steinberg::int32)(name.size() + 1));
+    return kResultOk;
+  }
+
   if (param->getInfo().flags & Vst::ParameterInfo::kIsProgramChange)
   {
     std::string program("Program ");
@@ -584,6 +597,16 @@ tresult PLUGIN_API ClapAsVst3::getParamValueByString(Vst::ParamID id, Vst::TChar
   char inbuf[128];
   m.copyTo8(inbuf, 0, 128);
   double out = 0.;
+  if (param->isPreset)
+  {
+    for (size_t i = 0; i < _presets.size(); ++i)
+      if (_presets[i].displayName() == inbuf || _presets[i].name == inbuf)
+      {
+        valueNormalized = param->asVst3Value((double)i);
+        return kResultOk;
+      }
+    return Steinberg::kResultFalse;
+  }
   if (param->isMidi)
   {
     return Steinberg::kResultFalse;
@@ -1095,6 +1118,7 @@ void ClapAsVst3::setupParameters(const clap_plugin_t *plugin, const clap_plugin_
   // clear the units, they will be rebuild during the parameter conversion
   _moduleToUnit.clear();
   units.clear();
+  Vst::Unit *rootUnit = nullptr;
 
   {
     Vst::UnitInfo rootInfo;
@@ -1103,7 +1127,7 @@ void ClapAsVst3::setupParameters(const clap_plugin_t *plugin, const clap_plugin_
     rootInfo.programListId = Vst::kNoProgramListId;
     stringconv::convert(std::string("Root"), rootInfo.name);
 
-    auto rootUnit = new Vst::Unit(rootInfo);
+    rootUnit = new Vst::Unit(rootInfo);
     addUnit(rootUnit);
   }
 
@@ -1122,6 +1146,8 @@ void ClapAsVst3::setupParameters(const clap_plugin_t *plugin, const clap_plugin_
       parameters.addParameter(p);
     }
   }
+
+  setupPresetPrograms(rootUnit);
 
   if (_useIMidiMapping)
   {
@@ -1228,6 +1254,100 @@ void ClapAsVst3::setupParameters(const clap_plugin_t *plugin, const clap_plugin_
   // PRESSURE is handled by IMidiMapping (-> Polypressure)
 }
 
+// The plugin's factory presets become the program list of the root unit and a program change parameter that selects
+// one (this is what a host shows as the plugin's built-in programs). Selecting loads the preset through the plugin's
+// preset-load extension; the plugin sets its own parameters and reports them with a parameter rescan.
+void ClapAsVst3::setupPresetPrograms(Vst::Unit *rootUnit)
+{
+  if (!_presetsScanned)
+  {
+    _presetsScanned = true;
+    if (_plugin->_ext._presetload && _library && _library->_pluginEntry)
+    {
+      auto raise = _plugin->AlwaysMainThread();
+      _presets = Clap::Presets::listFactoryPresets(_library->_pluginEntry, _plugin->_plugin->desc);
+    }
+  }
+  if (_presets.empty() || !rootUnit) return;
+
+  _presetParamId = 0xA00000;  // below the ids reserved for IMidiMapping; skip the plugin's own ids
+  while (parameters.getParameter(_presetParamId))
+  {
+    ++_presetParamId;
+  }
+  _presetListId = (Vst::ProgramListID)_presetParamId;
+
+  const int count = (int)_presets.size();
+  auto p = Vst3Parameter::createPresetProgram(_presetParamId, count);
+  if (_presetCurrent >= 0) p->setNormalized(count > 1 ? (double)_presetCurrent / (count - 1) : 0.);
+  parameters.addParameter(p);
+
+  if (!getProgramList(_presetListId))
+  {
+    auto list = new Vst::ProgramList(STR16("Factory Presets"), _presetListId, Vst::kRootUnitId);
+    for (const auto &preset : _presets)
+    {
+      list->addProgram(stringconv::convert(preset.displayName()).c_str());
+    }
+    addProgramList(list);
+  }
+  rootUnit->setProgramListID(_presetListId);
+}
+
+tresult PLUGIN_API ClapAsVst3::setParamNormalized(Vst::ParamID tag, Vst::ParamValue value)
+{
+  // A host that sets the program through the controller (its own UI) also queues it for the processor; this path
+  // covers a host that does not. A value equal to the one held is not a selection: hosts restore parameters when a
+  // session loads, which must not replace the sound the state brought.
+  if (!_presets.empty() && tag == _presetParamId)
+  {
+    const auto before = getParamNormalized(tag);
+    auto r = super::setParamNormalized(tag, value);
+    if (value != before)
+    {
+      const auto steps = (int32_t)_presets.size() - 1;
+      const auto index = (int32_t)std::lround(value * (steps > 0 ? steps : 1));
+      if (index >= 0 && index <= steps && index != _presetCurrent) _presetRequest.store(index);
+    }
+    return r;
+  }
+  return super::setParamNormalized(tag, value);
+}
+
+void ClapAsVst3::loadRequestedPreset()
+{
+  const auto index = _presetRequest.exchange(-1);
+  if (index < 0 || (size_t)index >= _presets.size() || !_plugin->_ext._presetload) return;
+  auto raise = _plugin->AlwaysMainThread();
+  _presetCurrent = index;
+  // a selection that came through the processor only: the displayed program follows
+  if (auto p = parameters.getParameter(_presetParamId))
+  {
+    const auto steps = (double)_presets.size() - 1;
+    p->setNormalized(steps > 0 ? (double)index / steps : 0.);
+  }
+  _plugin->_ext._presetload->from_location(_plugin->_plugin, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+                                           nullptr, _presets[(size_t)index].loadKey.c_str());
+}
+
+// The plugin loaded a preset itself (its own browser): the host's program follows.
+void ClapAsVst3::preset_loaded(uint32_t location_kind, const char * /*location*/, const char *load_key)
+{
+  if (_presets.empty() || location_kind != CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN || !load_key) return;
+  for (size_t i = 0; i < _presets.size(); ++i)
+  {
+    if (_presets[i].loadKey != load_key) continue;
+    _presetCurrent = (int32_t)i;
+    if (auto p = parameters.getParameter(_presetParamId))
+    {
+      const auto steps = (double)_presets.size() - 1;
+      p->setNormalized(steps > 0 ? (double)i / steps : 0.);
+      if (componentHandler) componentHandler->restartComponent(Vst::RestartFlags::kParamValuesChanged);
+    }
+    return;
+  }
+}
+
 void ClapAsVst3::param_rescan(clap_param_rescan_flags flags)
 {
   auto vstflags = 0u;
@@ -1261,7 +1381,7 @@ void ClapAsVst3::param_rescan(clap_param_rescan_flags flags)
     for (decltype(len) i = 0; i < len; ++i)
     {
       auto p = static_cast<Vst3Parameter *>(parameters.getParameterByIndex(i));
-      if (p->isMidi) continue;
+      if (p->isMidi || p->isPreset) continue;
       clap_param_info_t info;
       if (_plugin->_ext._params->get_info(_plugin->_plugin, p->param_index_for_clap_get_info, &info))
       {
@@ -1499,6 +1619,8 @@ void ClapAsVst3::onIdle()
       pa.flush();
     }
   }
+
+  loadRequestedPreset();
 
   if (_requestUICallback)
   {

@@ -137,6 +137,13 @@ const clap_host_context_menu_t context_menu = {
        int32_t x, int32_t y) -> bool
     { return self(host)->context_menu_popup(target, screen_index, x, y); }};
 
+const clap_host_preset_load_t preset_load = {
+    /* on_error */
+    [](const clap_host_t *, uint32_t, const char *, const char *, int32_t, const char *) {},
+    /* loaded */
+    [](const clap_host_t *host, uint32_t location_kind, const char *location, const char *load_key)
+    { self(host)->preset_loaded(location_kind, location, load_key); }};
+
 static void tail_changed(const clap_host_t *host)
 {
   self(host)->tail_changed();
@@ -257,6 +264,11 @@ void Plugin::connectClap(const clap_plugin_t *clap)
   }
 
   getExtension(_plugin, _ext._gainreduc, CLAP_EXT_GAIN_ADJUSTMENT_METERING);
+  getExtension(_plugin, _ext._presetload, CLAP_EXT_PRESET_LOAD);
+  if (_ext._presetload == nullptr)
+  {
+    getExtension(_plugin, _ext._presetload, CLAP_EXT_PRESET_LOAD_COMPAT);
+  }
   getExtension(_plugin, _ext._auv2_param_ordering, CLAP_PLUGIN_AUV2_PARAM_ORDERING);
 
 #if LIN
@@ -565,6 +577,8 @@ const void *Plugin::clapExtension(const clap_host * /*host*/, const char *extens
   if (!strcmp(extension, CLAP_EXT_TAIL)) return &HostExt::tail;
   if (!strcmp(extension, CLAP_EXT_STATE)) return &HostExt::state;
   if (!strcmp(extension, CLAP_EXT_CONTEXT_MENU)) return &HostExt::context_menu;
+  if (!strcmp(extension, CLAP_EXT_PRESET_LOAD) || !strcmp(extension, CLAP_EXT_PRESET_LOAD_COMPAT))
+    return &HostExt::preset_load;
 
 #if LIN
   if (!strcmp(extension, CLAP_EXT_POSIX_FD_SUPPORT)) return &HostExt::hostposixfd;

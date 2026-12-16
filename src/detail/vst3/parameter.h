@@ -77,6 +77,8 @@ class Vst3Parameter : public Steinberg::Vst::Parameter
   static Vst3Parameter *create(const clap_param_info_t *info,
                                std::function<Steinberg::Vst::UnitID(const char *modulepath)> getUnitId);
   static Vst3Parameter *create(uint8_t bus, uint8_t channel, uint8_t cc, Steinberg::Vst::ParamID id);
+  // the program change parameter of a list of `count` presets (count >= 1), in the root unit
+  static Vst3Parameter *createPresetProgram(Steinberg::Vst::ParamID id, int count);
   // copies from the clap_param_info_t
   uint32_t param_index_for_clap_get_info = 0;
   clap_id id = 0;
@@ -86,6 +88,8 @@ class Vst3Parameter : public Steinberg::Vst::Parameter
   double max_value;  // maximum plain value
   // or it was MIDI
   bool isMidi = false;
+  // or it selects a factory preset (the VST3 program list): the plugin knows nothing of it
+  bool isPreset = false;
   uint8_t channel = 0;
   uint8_t controller = 0;
 };

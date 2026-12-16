@@ -294,7 +294,16 @@ void ProcessAdapter::process(Steinberg::Vst::ProcessData &data)
       auto param = (Vst3Parameter *)parameters->getParameter(paramid);
       if (param)
       {
-        if (param->isMidi)
+        if (param->isPreset)
+        {
+          // the plugin loads presets on the main thread: hand the index over
+          Vst::ParamValue value;
+          int32 offset;
+          const auto nums = k->getPointCount();
+          if (presetRequest && nums > 0 && k->getPoint(nums - 1, offset, value) == kResultOk)
+            presetRequest->store((int32_t)std::lround(value * param->getInfo().stepCount));
+        }
+        else if (param->isMidi)
         {
           auto nums = k->getPointCount();
 
