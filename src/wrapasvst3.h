@@ -14,6 +14,7 @@
 */
 
 #include "clap_proxy.h"
+#include "detail/clap/presets.h"
 
 #ifdef __GNUC__
 #pragma GCC diagnostic push
@@ -175,6 +176,7 @@ class ClapAsVst3 : public Steinberg::Vst::SingleComponentEffect,
 
   //----from IEditControllerEx1--------------------------------
   tresult PLUGIN_API setComponentState(IBStream * /*state*/) override;
+  tresult PLUGIN_API setParamNormalized(Vst::ParamID tag, Vst::ParamValue value) override;
   IPlugView *PLUGIN_API createView(FIDString name) override;
   /** Gets for a given paramID and normalized value its associated string representation. */
   tresult PLUGIN_API getParamStringByValue(Vst::ParamID id, Vst::ParamValue valueNormalized /*in*/,
@@ -332,6 +334,8 @@ class ClapAsVst3 : public Steinberg::Vst::SingleComponentEffect,
 
   void tail_changed() override;
 
+  void preset_loaded(uint32_t location_kind, const char *location, const char *load_key) override;
+
   void mark_dirty() override;
 
   void restartPlugin() override;
@@ -423,6 +427,17 @@ class ClapAsVst3 : public Steinberg::Vst::SingleComponentEffect,
 
   // set by param_rescan() whenever it syncs values, cleared and checked by setState()
   bool _paramValuesSyncedDuringLoad{false};
+
+  // the plugin's factory presets as the VST3 program list of the root unit (empty: the plugin has none, or no
+  // preset-load extension). The program parameter selects one; the plugin loads it on the main thread.
+  void setupPresetPrograms(Vst::Unit *rootUnit);
+  void loadRequestedPreset();
+  std::vector<Clap::Presets::Entry> _presets;
+  bool _presetsScanned = false;
+  Vst::ParamID _presetParamId = 0;
+  Vst::ProgramListID _presetListId = 0;
+  std::atomic<int32_t> _presetRequest{-1};
+  int32_t _presetCurrent = -1;  // the program the host and the plugin agree on
 
   // for IMidiMapping
   bool _useIMidiMapping = false;

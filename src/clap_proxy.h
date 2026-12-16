@@ -62,6 +62,12 @@ class IHost
   virtual void latency_changed() = 0;
   virtual void tail_changed() = 0;
 
+  // the plugin loaded a preset itself (ext_host_preset_load); not pure, a wrapper that shows no presets ignores it
+  virtual void preset_loaded(uint32_t /*location_kind*/, const char * /*location*/,
+                             const char * /*load_key*/)
+  {
+  }
+
   virtual bool gui_can_resize() = 0;
   virtual bool gui_request_resize(uint32_t width, uint32_t height) = 0;
   virtual bool gui_request_show() = 0;
@@ -119,6 +125,7 @@ struct ClapPluginExtensions
   const clap_plugin_context_menu_t *_contextmenu = nullptr;
   const clap_ara_plugin_extension_t *_ara = nullptr;
   const clap_plugin_gain_adjustment_metering_t *_gainreduc = nullptr;
+  const clap_plugin_preset_load_t *_presetload = nullptr;
   const clap_plugin_auv2_param_ordering_t *_auv2_param_ordering = nullptr;
 #if LIN
   const clap_plugin_posix_fd_support *_posixfd = nullptr;
@@ -211,6 +218,12 @@ class Plugin
 
   // tail
   void tail_changed();
+
+  // preset load
+  void preset_loaded(uint32_t location_kind, const char *location, const char *load_key)
+  {
+    _parentHost->preset_loaded(location_kind, location, load_key);
+  }
 
   // context_menu
   bool context_menu_populate(const clap_context_menu_target_t *target,

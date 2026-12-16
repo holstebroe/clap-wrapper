@@ -29,6 +29,7 @@
 #pragma GCC diagnostic pop
 #endif
 
+#include <atomic>
 #include <vector>
 #include <memory>
 
@@ -71,6 +72,10 @@ class ProcessAdapter
                        std::vector<clap_id> &gesturedParameters, bool enablePolyPressure,
                        bool supportsTuningNoteExpression);
   void process(Steinberg::Vst::ProcessData &data);
+
+  // where a preset (program) selection from the host lands: the index, for the main thread (-1: none pending).
+  // Set by the wrapper after setupProcessing; null when the plugin has no preset list.
+  std::atomic<int32_t> *presetRequest = nullptr;
   void flush();
   void processOutputParams(Steinberg::Vst::ProcessData &data);
   void activateAudioBus(Steinberg::Vst::BusDirection dir, Steinberg::int32 index,

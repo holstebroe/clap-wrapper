@@ -183,3 +183,23 @@ Vst3Parameter *Vst3Parameter::create(uint8_t bus, uint8_t channel, uint8_t cc, V
 
   return new Vst3Parameter(v, bus, channel, cc);
 }
+
+Vst3Parameter *Vst3Parameter::createPresetProgram(Vst::ParamID id, int count)
+{
+  Vst::ParameterInfo v;
+  v.id = id;
+  utf8_to_utf16l("Preset", (uint16_t *)(v.title), str16BufferSize(v.title));
+  utf8_to_utf16l("Preset", (uint16_t *)v.shortTitle, str16BufferSize(v.shortTitle));
+  v.units[0] = 0;
+  v.unitId = Vst::kRootUnitId;
+  v.defaultNormalizedValue = 0;
+  v.stepCount = count > 1 ? count - 1 : 1;
+  // not automatable: selecting a preset replaces the whole sound
+  v.flags = Vst::ParameterInfo::kIsProgramChange | Vst::ParameterInfo::kIsList;
+  auto p = new Vst3Parameter(v, 0, 0, 0);
+  p->isMidi = false;
+  p->isPreset = true;
+  p->min_value = 0;
+  p->max_value = v.stepCount;
+  return p;
+}
